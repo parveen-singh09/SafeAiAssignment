@@ -6,6 +6,7 @@
 <title>Service usage · morning view</title>
 <style>
   :root { --bg:#0f1115; --card:#191c23; --line:#2a2f3a; --text:#e7e9ee; --muted:#9aa3b2; --good:#3fb950; --warn:#e3b341; --bad:#f85149; --accent:#58a6ff; }
+  :root[data-theme="light"] { --bg:#f6f7f9; --card:#ffffff; --line:#e3e6ea; --text:#1a1d23; --muted:#5c6470; --good:#1a7f37; --warn:#9a6700; --bad:#cf222e; --accent:#0969da; }
   * { box-sizing:border-box; }
   body { margin:0; font:15px/1.5 system-ui,-apple-system,Segoe UI,Roboto,sans-serif; background:var(--bg); color:var(--text); }
   header { padding:24px 20px 8px; max-width:1100px; margin:0 auto; }
@@ -19,8 +20,11 @@
   .kpi .label { color:var(--muted); font-size:12px; text-transform:uppercase; letter-spacing:.04em; }
   .kpi .value { font-size:26px; font-weight:650; margin-top:4px; }
   .kpi .note { color:var(--muted); font-size:12px; margin-top:2px; }
-  .alert { background:rgba(248,81,73,.09); border:1px solid rgba(248,81,73,.4); border-radius:12px; padding:12px 16px; margin-bottom:18px; color:#ffb3ae; }
-  .alert strong { color:#fff; }
+  .alert { background:rgba(248,81,73,.09); border:1px solid rgba(248,81,73,.4); border-radius:12px; padding:12px 16px; margin-bottom:18px; color:var(--bad); }
+  .alert strong { color:var(--text); }
+  .toggle { background:var(--card); color:var(--text); border:1px solid var(--line); border-radius:8px; padding:6px 12px; font:inherit; cursor:pointer; }
+  .toggle:hover { border-color:var(--accent); }
+  .head-row { display:flex; justify-content:space-between; align-items:flex-start; gap:12px; }
   table { width:100%; border-collapse:collapse; background:var(--card); border:1px solid var(--line); border-radius:12px; overflow:hidden; }
   th, td { padding:10px 12px; text-align:right; border-bottom:1px solid var(--line); white-space:nowrap; }
   th { color:var(--muted); font-size:12px; text-transform:uppercase; letter-spacing:.03em; cursor:pointer; user-select:none; }
@@ -37,8 +41,13 @@
 </head>
 <body>
 <header>
-  <h1>Service usage &mdash; morning view</h1>
-  <div class="sub">30 days &middot; 8 services. What needs attention today.</div>
+  <div class="head-row">
+    <div>
+      <h1>Service usage &mdash; morning view</h1>
+      <div class="sub">30 days &middot; 8 services. What needs attention today.</div>
+    </div>
+    <button class="toggle" id="theme" type="button" aria-label="Toggle light or dark theme"></button>
+  </div>
 </header>
 <main>
   <div class="controls">
@@ -70,6 +79,21 @@
 </main>
 
 <script>
+// Theme: default dark, remember the viewer's choice. Storage can throw in private windows.
+const themeBtn = document.getElementById('theme');
+function applyTheme(t) {
+  document.documentElement.setAttribute('data-theme', t);
+  themeBtn.textContent = t === 'light' ? '◐ Dark' : '◑ Light';
+}
+let saved = 'dark';
+try { saved = localStorage.getItem('theme') || 'dark'; } catch (e) {}
+applyTheme(saved);
+themeBtn.addEventListener('click', () => {
+  const next = document.documentElement.getAttribute('data-theme') === 'light' ? 'dark' : 'light';
+  applyTheme(next);
+  try { localStorage.setItem('theme', next); } catch (e) {}
+});
+
 const fmt = (n) => n == null ? '—' : n.toLocaleString('en-US');
 const pct = (n) => n == null ? '—' : (n * 100).toFixed(2) + '%';
 const money = (n) => n == null ? '—' : '$' + n.toLocaleString('en-US', { maximumFractionDigits: 0 });
