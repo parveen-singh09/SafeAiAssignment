@@ -1,0 +1,10 @@
+{
+  "name": "service-usage-dashboard",
+  "version": "1.0.0",
+  "description": "Morning dashboard: 30 days of usage across 8 services, with the rough edges handled.",
+  "private": true,
+  "scripts": {
+    "start": "node server.js",
+    "test": "node --test"
+  }
+}

@@ -1,0 +1,175 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Service usage · morning view</title>
+<style>
+  :root { --bg:#0f1115; --card:#191c23; --line:#2a2f3a; --text:#e7e9ee; --muted:#9aa3b2; --good:#3fb950; --warn:#e3b341; --bad:#f85149; --accent:#58a6ff; }
+  * { box-sizing:border-box; }
+  body { margin:0; font:15px/1.5 system-ui,-apple-system,Segoe UI,Roboto,sans-serif; background:var(--bg); color:var(--text); }
+  header { padding:24px 20px 8px; max-width:1100px; margin:0 auto; }
+  h1 { font-size:20px; margin:0 0 2px; }
+  .sub { color:var(--muted); font-size:13px; }
+  main { max-width:1100px; margin:0 auto; padding:12px 20px 48px; }
+  .controls { display:flex; gap:10px; flex-wrap:wrap; align-items:center; margin:16px 0; }
+  select, input { background:var(--card); color:var(--text); border:1px solid var(--line); border-radius:8px; padding:8px 10px; font:inherit; }
+  .kpis { display:grid; grid-template-columns:repeat(auto-fit,minmax(190px,1fr)); gap:12px; margin:8px 0 20px; }
+  .kpi { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:14px 16px; }
+  .kpi .label { color:var(--muted); font-size:12px; text-transform:uppercase; letter-spacing:.04em; }
+  .kpi .value { font-size:26px; font-weight:650; margin-top:4px; }
+  .kpi .note { color:var(--muted); font-size:12px; margin-top:2px; }
+  .alert { background:rgba(248,81,73,.09); border:1px solid rgba(248,81,73,.4); border-radius:12px; padding:12px 16px; margin-bottom:18px; color:#ffb3ae; }
+  .alert strong { color:#fff; }
+  table { width:100%; border-collapse:collapse; background:var(--card); border:1px solid var(--line); border-radius:12px; overflow:hidden; }
+  th, td { padding:10px 12px; text-align:right; border-bottom:1px solid var(--line); white-space:nowrap; }
+  th { color:var(--muted); font-size:12px; text-transform:uppercase; letter-spacing:.03em; cursor:pointer; user-select:none; }
+  th:first-child, td:first-child { text-align:left; }
+  tr:last-child td { border-bottom:none; }
+  .svc { font-weight:600; }
+  .flag { color:var(--bad); font-weight:600; }
+  .pill { display:inline-block; font-size:11px; padding:1px 7px; border-radius:999px; background:rgba(248,81,73,.15); color:var(--bad); margin-left:6px; }
+  .quality { color:var(--muted); font-size:12px; margin-top:16px; line-height:1.7; }
+  .quality code { color:var(--accent); }
+  .delta-bad { color:var(--bad); }
+  .delta-ok { color:var(--muted); }
+</style>
+</head>
+<body>
+<header>
+  <h1>Service usage &mdash; morning view</h1>
+  <div class="sub">30 days &middot; 8 services. What needs attention today.</div>
+</header>
+<main>
+  <div class="controls">
+    <label>Service
+      <select id="service"><option value="">All services</option></select>
+    </label>
+    <label>From <input type="date" id="from" /></label>
+    <label>To <input type="date" id="to" /></label>
+  </div>
+
+  <div id="alert"></div>
+  <div class="kpis" id="kpis"></div>
+
+  <table>
+    <thead>
+      <tr>
+        <th data-k="service">Service</th>
+        <th data-k="requests">Requests</th>
+        <th data-k="error_rate">Error rate</th>
+        <th data-k="p95_ms_latest">p95 (latest)</th>
+        <th data-k="error_rate_change">Err trend</th>
+        <th data-k="cost_usd">Cost (USD)</th>
+      </tr>
+    </thead>
+    <tbody id="rows"></tbody>
+  </table>
+
+  <div class="quality" id="quality"></div>
+</main>
+
+<script>
+const fmt = (n) => n == null ? '—' : n.toLocaleString('en-US');
+const pct = (n) => n == null ? '—' : (n * 100).toFixed(2) + '%';
+const money = (n) => n == null ? '—' : '$' + n.toLocaleString('en-US', { maximumFractionDigits: 0 });
+const ms = (n) => n == null ? '—' : Math.round(n) + ' ms';
+const delta = (n) => (n > 0 ? '+' : '') + (n * 100).toFixed(0) + '%';
+
+let sortKey = 'requests';
+let sortDir = -1;
+
+async function load() {
+  const p = new URLSearchParams();
+  const s = document.getElementById('service').value;
+  const f = document.getElementById('from').value;
+  const t = document.getElementById('to').value;
+  if (s) p.set('service', s);
+  if (f) p.set('from', f);
+  if (t) p.set('to', t);
+
+  const res = await fetch('/api/summary?' + p.toString());
+  const json = await res.json();
+  if (!json.success) { document.getElementById('alert').textContent = 'Failed to load data.'; return; }
+  render(json);
+}
+
+function render(json) {
+  const { totals, services } = json.data;
+  const { available_services, data_quality } = json.meta;
+
+  const sel = document.getElementById('service');
+  if (sel.options.length === 1) {
+    for (const name of available_services) {
+      const o = document.createElement('option');
+      o.value = name; o.textContent = name;
+      sel.appendChild(o);
+    }
+  }
+
+  // The number someone decides from first: is anything getting worse?
+  const al = document.getElementById('alert');
+  if (totals.degrading.length) {
+    al.className = 'alert';
+    al.innerHTML = '⚠️ <strong>' + totals.degrading.join(', ') +
+      '</strong> ' + (totals.degrading.length === 1 ? 'is' : 'are') +
+      ' getting worse over the period (errors or latency up sharply). Look here first.';
+  } else {
+    al.className = ''; al.innerHTML = '';
+  }
+
+  const kpis = [
+    { label: 'Total requests', value: fmt(totals.requests) },
+    { label: 'Overall error rate', value: pct(totals.error_rate), note: fmt(totals.errors) + ' errors' },
+    { label: 'Total cost', value: money(totals.cost_usd) },
+    { label: 'Services degrading', value: String(totals.degrading.length) + ' of ' + totals.services },
+  ];
+  document.getElementById('kpis').innerHTML = kpis.map((k) =>
+    '<div class="kpi"><div class="label">' + k.label + '</div><div class="value">' + k.value +
+    '</div>' + (k.note ? '<div class="note">' + k.note + '</div>' : '') + '</div>'
+  ).join('');
+
+  const sorted = services.slice().sort((a, b) => {
+    const av = a[sortKey], bv = b[sortKey];
+    if (typeof av === 'string') return sortDir * av.localeCompare(bv);
+    return sortDir * ((av ?? -Infinity) - (bv ?? -Infinity));
+  });
+
+  document.getElementById('rows').innerHTML = sorted.map((s) => {
+    const trend = s.error_rate_change > 0.5
+      ? '<span class="delta-bad">' + delta(s.error_rate_change) + '</span>'
+      : '<span class="delta-ok">' + delta(s.error_rate_change) + '</span>';
+    return '<tr>' +
+      '<td class="svc">' + s.service + (s.degrading ? '<span class="pill">degrading</span>' : '') + '</td>' +
+      '<td>' + fmt(s.requests) + '</td>' +
+      '<td>' + pct(s.error_rate) + '</td>' +
+      '<td>' + ms(s.p95_ms_latest) + '</td>' +
+      '<td>' + trend + '</td>' +
+      '<td>' + money(s.cost_usd) + '</td>' +
+      '</tr>';
+  }).join('');
+
+  const q = data_quality;
+  document.getElementById('quality').innerHTML =
+    'Data handling: read <code>' + q.total_in + '</code> rows, showing <code>' + q.total_out + '</code>. ' +
+    'Dropped <code>' + q.duplicates_dropped + '</code> duplicate, fixed <code>' + q.casing_fixed +
+    '</code> mis-cased service name, nulled <code>' + q.negative_cost_nulled +
+    '</code> negative cost, saw <code>' + q.null_p95 + '</code> missing p95 reading' +
+    (q.bad_rows_dropped ? ', dropped <code>' + q.bad_rows_dropped + '</code> unusable row' : '') + '.';
+}
+
+document.getElementById('service').addEventListener('change', load);
+document.getElementById('from').addEventListener('change', load);
+document.getElementById('to').addEventListener('change', load);
+document.querySelectorAll('th[data-k]').forEach((th) => {
+  th.addEventListener('click', () => {
+    const k = th.dataset.k;
+    if (sortKey === k) sortDir *= -1; else { sortKey = k; sortDir = -1; }
+    load();
+  });
+});
+
+load();
+</script>
+</body>
+</html>
